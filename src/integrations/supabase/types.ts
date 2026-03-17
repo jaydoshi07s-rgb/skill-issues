@@ -14,7 +14,139 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      playlists: {
+        Row: {
+          category: string
+          created_at: string
+          creator: string
+          description: string | null
+          id: string
+          skill_level: string
+          submitted_by: string | null
+          thumbnail: string | null
+          title: string
+          youtube_url: string
+        }
+        Insert: {
+          category: string
+          created_at?: string
+          creator: string
+          description?: string | null
+          id?: string
+          skill_level: string
+          submitted_by?: string | null
+          thumbnail?: string | null
+          title: string
+          youtube_url: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          creator?: string
+          description?: string | null
+          id?: string
+          skill_level?: string
+          submitted_by?: string | null
+          thumbnail?: string | null
+          title?: string
+          youtube_url?: string
+        }
+        Relationships: []
+      }
+      profiles: {
+        Row: {
+          avatar_id: string | null
+          avatar_url: string | null
+          created_at: string
+          full_name: string | null
+          id: string
+        }
+        Insert: {
+          avatar_id?: string | null
+          avatar_url?: string | null
+          created_at?: string
+          full_name?: string | null
+          id: string
+        }
+        Update: {
+          avatar_id?: string | null
+          avatar_url?: string | null
+          created_at?: string
+          full_name?: string | null
+          id?: string
+        }
+        Relationships: []
+      }
+      ratings: {
+        Row: {
+          created_at: string
+          id: string
+          playlist_id: string
+          review_text: string | null
+          score: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          playlist_id: string
+          review_text?: string | null
+          score: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          playlist_id?: string
+          review_text?: string | null
+          score?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ratings_playlist_id_fkey"
+            columns: ["playlist_id"]
+            isOneToOne: false
+            referencedRelation: "playlists"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      user_playlists: {
+        Row: {
+          created_at: string
+          id: string
+          playlist_id: string
+          progress_percent: number | null
+          status: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          playlist_id: string
+          progress_percent?: number | null
+          status?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          playlist_id?: string
+          progress_percent?: number | null
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_playlists_playlist_id_fkey"
+            columns: ["playlist_id"]
+            isOneToOne: false
+            referencedRelation: "playlists"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
