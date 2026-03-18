@@ -1,8 +1,10 @@
 export interface Profile {
   id: string;
   full_name: string;
+  email: string | null;
   avatar_url: string | null;
   avatar_id: string | null;
+  bio: string | null;
   created_at: string;
 }
 

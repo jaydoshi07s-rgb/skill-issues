@@ -1,54 +1,34 @@
+'use client';
+
 import { useEffect, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { Pencil } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import Navbar from '@/components/Navbar';
 import StarRating from '@/components/StarRating';
+import AvatarDisplay, { AVATARS } from '@/components/Avatars';
 import { Rating, Playlist, UserPlaylist } from '@/lib/types';
-
-const avatars = Array.from({ length: 12 }, (_, i) => i + 1);
-
-function AvatarIcon({ id, size = 64 }: { id: number; size?: number }) {
-  const hairStyles: Record<number, JSX.Element> = {
-    1: <><circle cx="32" cy="36" r="18" fill="#FFFFFF"/><rect x="14" y="16" width="36" height="12" rx="6" fill="#000000"/></>,
-    2: <><circle cx="32" cy="36" r="18" fill="#34D399"/><ellipse cx="32" cy="18" rx="14" ry="8" fill="#000000"/></>,
-    3: <><circle cx="32" cy="36" r="18" fill="#FFFFFF"/><path d="M18 28 Q20 10 32 12 Q44 10 46 28" fill="#000000"/></>,
-    4: <><circle cx="32" cy="36" r="18" fill="#34D399"/></>,
-    5: <><circle cx="32" cy="36" r="18" fill="#FFFFFF"/><rect x="18" y="12" width="28" height="16" rx="4" fill="#34D399"/></>,
-    6: <><circle cx="32" cy="36" r="18" fill="#34D399"/><path d="M16 30 Q16 10 32 14 Q48 10 48 30" fill="#000000"/><rect x="20" y="28" width="24" height="6" rx="3" fill="#FFFFFF" opacity="0.6"/></>,
-    7: <><circle cx="32" cy="36" r="18" fill="#FFFFFF"/><ellipse cx="32" cy="20" rx="16" ry="10" fill="#000000"/><circle cx="22" cy="20" r="4" fill="#000000"/><circle cx="42" cy="20" r="4" fill="#000000"/></>,
-    8: <><circle cx="32" cy="36" r="18" fill="#34D399"/><path d="M20 24 Q32 8 44 24" fill="#000000"/></>,
-    9: <><circle cx="32" cy="36" r="18" fill="#FFFFFF"/><rect x="14" y="8" width="36" height="20" rx="4" fill="#34D399"/></>,
-    10: <><circle cx="32" cy="36" r="18" fill="#34D399"/><path d="M14 28 Q14 6 32 10 Q50 6 50 28" fill="#FFFFFF"/></>,
-    11: <><circle cx="32" cy="36" r="18" fill="#FFFFFF"/><rect x="20" y="12" width="24" height="14" rx="7" fill="#000000"/><path d="M12 34 L16 28 M52 34 L48 28" stroke="#34D399" strokeWidth="4" strokeLinecap="round"/></>,
-    12: <><circle cx="32" cy="36" r="18" fill="#34D399"/><ellipse cx="32" cy="16" rx="18" ry="8" fill="#000000"/><rect x="22" y="30" width="20" height="6" rx="3" fill="#FFFFFF" opacity="0.5"/></>,
-  };
-
-  return (
-    <svg width={size} height={size} viewBox="0 0 64 64" fill="none">
-      <circle cx="32" cy="32" r="32" fill="#171717" />
-      {hairStyles[id]}
-      <circle cx="26" cy="34" r="2" fill="#000000" />
-      <circle cx="38" cy="34" r="2" fill="#000000" />
-      <path d={`M28 ${40 + (id % 3)} Q32 ${43 + (id % 2)} 36 ${40 + (id % 3)}`} stroke="#000000" strokeWidth="1.5" strokeLinecap="round" fill="none" />
-    </svg>
-  );
-}
 
 export default function ProfilePage() {
   const { user, profile, refreshProfile } = useAuth();
   const navigate = useNavigate();
   const [selectedAvatar, setSelectedAvatar] = useState(profile?.avatar_id || '1');
+  const [tempAvatar, setTempAvatar] = useState(profile?.avatar_id || '1');
+  const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(profile?.full_name || '');
+  const [bio, setBio] = useState(profile?.bio || '');
+  const [editingBio, setEditingBio] = useState(false);
   const [stats, setStats] = useState({ wantToWatch: 0, watching: 0, completed: 0, reviews: 0 });
   const [reviews, setReviews] = useState<(Rating & { playlist?: Playlist })[]>([]);
 
   useEffect(() => {
     if (profile) {
       setSelectedAvatar(profile.avatar_id || '1');
+      setTempAvatar(profile.avatar_id || '1');
       setName(profile.full_name || '');
+      setBio(profile.bio || '');
     }
   }, [profile]);
 
@@ -66,19 +46,18 @@ export default function ProfilePage() {
         completed: ups.filter((u: UserPlaylist) => u.status === 'completed').length,
         reviews: ratingsRes.data?.length || 0,
       });
-      setReviews((ratingsRes.data || []).map(r => ({ ...r, playlist: r.playlist })));
+      setReviews(
+        (ratingsRes.data || []).map((r: Rating & { playlist?: Playlist }) => ({
+          ...r,
+          playlist: r.playlist,
+        }))
+      );
     };
     fetchStats();
   }, [user]);
 
-  const handleAvatarSelect = async (id: number) => {
-    const avatarId = id.toString();
-    setSelectedAvatar(avatarId);
-    if (user) {
-      await supabase.from('profiles').update({ avatar_id: avatarId }).eq('id', user.id);
-      refreshProfile();
-    }
-  };
+  const totalPlaylists = stats.wantToWatch + stats.watching + stats.completed;
+  const progressPercent = totalPlaylists > 0 ? Math.round((stats.completed / totalPlaylists) * 100) : 0;
 
   const handleNameSave = async () => {
     setEditing(false);
@@ -88,51 +67,63 @@ export default function ProfilePage() {
     }
   };
 
-  const getInitials = () => {
-    if (name) return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-    return '?';
+  const handleBioSave = async () => {
+    setEditingBio(false);
+    if (user) {
+      await supabase.from('profiles').update({ bio: bio.trim() || null }).eq('id', user.id);
+      refreshProfile();
+    }
+  };
+
+  const handleAvatarSave = async () => {
+    setSelectedAvatar(tempAvatar);
+    setShowAvatarModal(false);
+    if (user) {
+      await supabase.from('profiles').update({ avatar_id: tempAvatar }).eq('id', user.id);
+      refreshProfile();
+    }
   };
 
   return (
     <div className="min-h-screen bg-dark">
       <Navbar />
       <div className="max-w-3xl mx-auto px-6 py-12">
-        <h1 className="text-3xl font-heading font-extrabold mb-12">Your Profile</h1>
-
-        {/* Avatar Picker */}
-        <section className="bg-dark-card border border-dark-border rounded-card p-8 mb-8">
-          <h2 className="text-sm font-bold text-text-muted uppercase tracking-widest mb-6">Choose Avatar</h2>
-          <div className="grid grid-cols-4 sm:grid-cols-6 gap-4">
-            {avatars.map(id => (
-              <button
-                key={id}
-                onClick={() => handleAvatarSelect(id)}
-                className={`relative rounded-full p-1 transition-all ${
-                  selectedAvatar === id.toString()
-                    ? 'ring-2 ring-accent ring-offset-4 ring-offset-dark'
-                    : 'hover:scale-110'
-                }`}
+        {/* Profile Hero */}
+        <motion.section
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5 }}
+          className="relative overflow-hidden bg-dark-card border border-dark-border rounded-[20px] p-8 mb-6"
+          style={{
+            background:
+              'linear-gradient(135deg, rgba(52,211,153,0.08) 0%, transparent 60%), #111111',
+          }}
+        >
+          <div className="flex items-start gap-6 flex-col sm:flex-row">
+            {/* Avatar */}
+            <div className="flex flex-col items-center gap-2 flex-shrink-0">
+              <div
+                className="rounded-full"
+                style={{
+                  boxShadow: '0 0 0 3px #0B0B0B, 0 0 0 6px #34D399',
+                }}
               >
-                <AvatarIcon id={id} />
+                <AvatarDisplay avatarId={selectedAvatar} size={96} />
+              </div>
+              <button
+                onClick={() => {
+                  setTempAvatar(selectedAvatar);
+                  setShowAvatarModal(true);
+                }}
+                className="text-accent text-xs font-medium hover:underline mt-1"
+              >
+                Change Avatar
               </button>
-            ))}
-          </div>
-        </section>
-
-        {/* Profile Info */}
-        <section className="bg-dark-card border border-dark-border rounded-card p-8 mb-8">
-          <div className="flex items-center gap-6">
-            <div className="w-20 h-20 rounded-full overflow-hidden flex-shrink-0">
-              {selectedAvatar ? (
-                <AvatarIcon id={parseInt(selectedAvatar)} size={80} />
-              ) : (
-                <div className="w-20 h-20 rounded-full bg-accent flex items-center justify-center text-[#000] font-bold text-xl">
-                  {getInitials()}
-                </div>
-              )}
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+
+            {/* Info */}
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 mb-1">
                 {editing ? (
                   <input
                     value={name}
@@ -140,73 +131,300 @@ export default function ProfilePage() {
                     onBlur={handleNameSave}
                     onKeyDown={(e) => e.key === 'Enter' && handleNameSave()}
                     autoFocus
-                    className="bg-dark-subtle border border-dark-border rounded-md px-3 py-1 text-[#F5F5F5] font-heading font-extrabold text-xl focus:outline-none focus:border-accent"
+                    className="bg-dark-subtle border border-dark-border rounded-[10px] px-3 py-1 text-[#F5F5F5] font-heading font-extrabold text-[1.75rem] focus:outline-none focus:border-accent w-full"
                   />
                 ) : (
-                  <>
-                    <h2 className="font-heading font-extrabold text-xl">{name || 'Anonymous'}</h2>
-                    <button onClick={() => setEditing(true)} className="text-text-muted hover:text-accent transition-colors">
-                      <Pencil size={14} />
-                    </button>
-                  </>
+                  <h1 className="font-heading font-extrabold text-[1.75rem] leading-tight">
+                    {name || 'Anonymous'}
+                  </h1>
                 )}
               </div>
-              <p className="text-text-muted text-sm mt-1">
-                Joined {profile?.created_at ? new Date(profile.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'recently'}
+              <p className="text-text-muted text-[0.85rem] mb-1">
+                {profile?.email || user?.email || ''}
               </p>
+
+              {/* Bio */}
+              {editingBio ? (
+                <textarea
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  onBlur={handleBioSave}
+                  placeholder="Write a short bio..."
+                  autoFocus
+                  rows={2}
+                  className="w-full bg-dark-subtle border border-dark-border rounded-[10px] px-3 py-2 text-text-muted italic text-sm focus:outline-none focus:border-accent resize-none mt-1"
+                />
+              ) : (
+                <p
+                  onClick={() => setEditingBio(true)}
+                  className="text-text-muted italic text-sm mt-1 cursor-pointer hover:text-[#aaa] transition-colors"
+                >
+                  {bio || 'Click to add a bio...'}
+                </p>
+              )}
+
+              <p className="text-text-muted text-[0.8rem] mt-2">
+                Member since{' '}
+                {profile?.created_at
+                  ? new Date(profile.created_at).toLocaleDateString('en-US', {
+                      month: 'long',
+                      year: 'numeric',
+                    })
+                  : 'recently'}
+              </p>
+
+              <button
+                onClick={() => setEditing(true)}
+                className="mt-3 bg-transparent border border-[#2a2a2a] hover:border-accent text-[#F5F5F5] px-5 py-1.5 rounded-full text-xs font-bold transition-all"
+              >
+                Edit Profile
+              </button>
             </div>
           </div>
-        </section>
+        </motion.section>
 
-        {/* Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        {/* Stats Row */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
           {[
             { label: 'Want to Watch', val: stats.wantToWatch },
             { label: 'Watching', val: stats.watching },
             { label: 'Completed', val: stats.completed },
-            { label: 'Reviews', val: stats.reviews },
-          ].map(s => (
-            <div key={s.label} className="bg-dark-card border border-dark-border rounded-card p-6 text-center">
-              <div className="text-2xl font-heading font-extrabold text-accent tabular-nums">{s.val}</div>
-              <div className="text-xs text-text-muted uppercase tracking-wider font-bold mt-1">{s.label}</div>
-            </div>
+            { label: 'Reviews Given', val: stats.reviews },
+          ].map((s, i) => (
+            <motion.div
+              key={s.label}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.08, duration: 0.4 }}
+              className="bg-dark-card border border-dark-border rounded-[14px] p-5 text-center"
+            >
+              <div className="text-2xl font-heading font-extrabold text-accent tabular-nums">
+                {s.val}
+              </div>
+              <div className="text-[0.75rem] text-text-muted uppercase tracking-wider font-bold mt-1">
+                {s.label}
+              </div>
+            </motion.div>
           ))}
         </div>
 
-        {/* Quick Links */}
-        <div className="grid grid-cols-2 gap-4 mb-8">
-          <button
+        {/* Learning Journey */}
+        <section className="bg-dark-card border border-dark-border rounded-[14px] p-8 mb-6">
+          <div className="flex items-center gap-3 mb-6">
+            <div className="w-1 h-6 bg-accent rounded-full" />
+            <h2 className="font-heading font-extrabold text-lg">Learning Journey</h2>
+          </div>
+
+          {/* Overall progress */}
+          <div className="mb-6">
+            <div className="flex justify-between text-sm mb-2">
+              <span className="text-text-muted">Overall Progress</span>
+              <span className="font-heading font-bold text-accent">{progressPercent}%</span>
+            </div>
+            <div className="w-full h-2 bg-dark-subtle rounded-full overflow-hidden">
+              <motion.div
+                initial={{ width: 0 }}
+                animate={{ width: `${progressPercent}%` }}
+                transition={{ duration: 1, ease: 'easeOut' }}
+                className="h-full bg-accent rounded-full"
+              />
+            </div>
+          </div>
+
+          {/* Three progress indicators */}
+          <div className="grid grid-cols-3 gap-4">
+            {[
+              { label: 'Want to Watch', count: stats.wantToWatch },
+              { label: 'Watching', count: stats.watching },
+              { label: 'Completed', count: stats.completed },
+            ].map((item) => {
+              const ringPercent =
+                totalPlaylists > 0 ? (item.count / totalPlaylists) * 100 : 0;
+              const circumference = 2 * Math.PI * 20;
+              const offset = circumference - (ringPercent / 100) * circumference;
+              return (
+                <div key={item.label} className="flex flex-col items-center gap-2">
+                  <svg width="56" height="56" viewBox="0 0 56 56">
+                    <circle cx="28" cy="28" r="20" stroke="#171717" strokeWidth="4" fill="none" />
+                    <circle
+                      cx="28"
+                      cy="28"
+                      r="20"
+                      stroke="#34D399"
+                      strokeWidth="4"
+                      fill="none"
+                      strokeLinecap="round"
+                      strokeDasharray={circumference}
+                      strokeDashoffset={offset}
+                      transform="rotate(-90 28 28)"
+                      className="transition-all duration-1000"
+                    />
+                    <text
+                      x="28"
+                      y="32"
+                      textAnchor="middle"
+                      fill="#F5F5F5"
+                      fontSize="14"
+                      fontWeight="700"
+                      fontFamily="Bricolage Grotesque, sans-serif"
+                    >
+                      {item.count}
+                    </text>
+                  </svg>
+                  <span className="text-text-muted text-[0.65rem] uppercase tracking-wider font-bold text-center">
+                    {item.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Quick Actions */}
+        <div className="grid grid-cols-2 gap-4 mb-6">
+          <motion.button
+            whileHover={{ y: -2, borderColor: 'rgba(52,211,153,0.3)' }}
+            onClick={() => navigate('/feed')}
+            className="bg-dark-card border border-dark-border rounded-[14px] p-6 text-left transition-all"
+          >
+            <span className="font-heading font-bold">Browse Playlists</span>
+            <p className="text-text-muted text-xs mt-1">Discover new learning content</p>
+          </motion.button>
+          <motion.button
+            whileHover={{ y: -2, borderColor: 'rgba(52,211,153,0.3)' }}
             onClick={() => navigate('/watchlist')}
-            className="bg-dark-card border border-dark-border hover:border-accent rounded-card p-6 text-left transition-all"
+            className="bg-dark-card border border-dark-border rounded-[14px] p-6 text-left transition-all"
           >
             <span className="font-heading font-bold">My Watchlist</span>
-          </button>
-          <button
-            onClick={() => navigate('/feed')}
-            className="bg-dark-card border border-dark-border hover:border-accent rounded-card p-6 text-left transition-all"
-          >
-            <span className="font-heading font-bold">Discover More</span>
-          </button>
+            <p className="text-text-muted text-xs mt-1">Continue where you left off</p>
+          </motion.button>
         </div>
 
         {/* Reviews */}
-        <section className="bg-dark-card border border-dark-border rounded-card p-8">
-          <h2 className="text-sm font-bold text-text-muted uppercase tracking-widest mb-6">Your Reviews</h2>
+        <section className="bg-dark-card border border-dark-border rounded-[14px] p-8">
+          <div className="flex items-center gap-3 mb-6">
+            <div className="w-1 h-6 bg-accent rounded-full" />
+            <h2 className="font-heading font-extrabold text-lg">Your Reviews</h2>
+          </div>
           {reviews.length === 0 ? (
-            <p className="text-text-muted text-sm">You haven't written any reviews yet.</p>
+            <div className="text-center py-8">
+              <svg
+                width="64"
+                height="64"
+                viewBox="0 0 64 64"
+                fill="none"
+                className="mx-auto mb-4 opacity-30"
+              >
+                <circle cx="32" cy="32" r="30" stroke="#34D399" strokeWidth="2" />
+                <path
+                  d="M20 40 Q32 32 44 40"
+                  stroke="#34D399"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                <circle cx="24" cy="26" r="2" fill="#34D399" />
+                <circle cx="40" cy="26" r="2" fill="#34D399" />
+              </svg>
+              <p className="text-text-muted text-sm mb-4">
+                No reviews yet. Complete a playlist to share your experience.
+              </p>
+              <button
+                onClick={() => navigate('/feed')}
+                className="bg-accent hover:bg-accent-hover text-[#000] px-6 py-2 rounded-full text-sm font-bold transition-colors"
+              >
+                Browse Playlists
+              </button>
+            </div>
           ) : (
             <div className="space-y-4">
-              {reviews.map(r => (
-                <div key={r.id} className="border-b border-dark-border pb-4 last:border-0 last:pb-0">
-                  <h3 className="font-heading font-bold text-sm mb-1">{r.playlist?.title || 'Playlist'}</h3>
+              {reviews.map((r) => (
+                <div
+                  key={r.id}
+                  className="bg-dark-subtle border border-dark-border rounded-[14px] p-5"
+                >
+                  <h3 className="font-heading font-bold text-sm mb-1">
+                    {r.playlist?.title || 'Playlist'}
+                  </h3>
                   <StarRating value={r.score} />
                   <p className="text-text-muted text-sm mt-2">{r.review_text}</p>
+                  <p className="text-text-muted text-xs mt-2 opacity-60">
+                    {new Date(r.created_at).toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                  </p>
                 </div>
               ))}
             </div>
           )}
         </section>
       </div>
+
+      {/* Avatar Picker Modal */}
+      <AnimatePresence>
+        {showAvatarModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center"
+            style={{ backgroundColor: 'rgba(0,0,0,0.8)' }}
+            onClick={() => setShowAvatarModal(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              transition={{ duration: 0.2 }}
+              className="bg-dark-card border border-dark-border rounded-[20px] p-8 max-w-[600px] w-full mx-6"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 className="font-heading font-extrabold text-[1.25rem] mb-1">
+                Choose Your Avatar
+              </h2>
+              <p className="text-text-muted text-[0.85rem] mb-6">
+                Pick an avatar that represents you
+              </p>
+
+              <div className="grid grid-cols-4 gap-4 mb-8">
+                {AVATARS.map((avatar) => (
+                  <button
+                    key={avatar.id}
+                    onClick={() => setTempAvatar(avatar.id)}
+                    className={`relative rounded-full p-1 transition-all hover:scale-105 ${
+                      tempAvatar === avatar.id
+                        ? 'ring-2 ring-accent bg-[rgba(52,211,153,0.1)]'
+                        : ''
+                    }`}
+                  >
+                    <AvatarDisplay avatarId={avatar.id} size={72} />
+                    <span className="block text-[0.6rem] text-text-muted mt-1 text-center">
+                      {avatar.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex gap-3 justify-end">
+                <button
+                  onClick={() => setShowAvatarModal(false)}
+                  className="bg-transparent border border-[#2a2a2a] hover:border-accent text-[#F5F5F5] px-6 py-2 rounded-full text-sm font-bold transition-all"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleAvatarSave}
+                  className="bg-accent hover:bg-accent-hover text-[#000] px-6 py-2 rounded-full text-sm font-bold transition-colors"
+                >
+                  Save Avatar
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
